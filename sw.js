@@ -16,11 +16,12 @@
 // Bump CACHE_VERSION whenever the app shell changes substantively (and bump
 // the data.js?v= query string in index.html when data.js changes).
 
-const CACHE_VERSION = '2026-05-26-02';
+const CACHE_VERSION = '2026-12-03-01';
 const CACHE_NAME = 'quron-' + CACHE_VERSION;
 const APP_SHELL = [
   './',
   './index.html',
+  './data-meta.js',
   './apple-touch-icon.png',
   './icon-192.png',
   './icon-512.png'
@@ -93,7 +94,7 @@ self.addEventListener('fetch', function (e) {
   if (!sameOrigin && !isGoogleFonts) return;
 
   const isHTML = sameOrigin && isHTMLRequest(req, url);
-  const isData = sameOrigin && /(^|\/)data\.js$/.test(url.pathname);
+  const isData = sameOrigin && /(^|\/)(data|data-meta)\.js$/.test(url.pathname);
 
   if (isHTML || isData) {
     e.respondWith(networkFirst(req, isHTML));

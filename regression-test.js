@@ -33,6 +33,32 @@ const { chromium } = require('/opt/node22/lib/node_modules/playwright');
   });
   ok('no spaced tanween alif (U+08F0 + space + ا/ى)', spacedTanween===0);
 
+  console.log('=== 1b. QUICK START (home from data-meta.js) ===');
+  const ctx2 = await b.newContext({viewport:{width:412,height:900}, serviceWorkers:'block'});
+  const p2 = await ctx2.newPage();
+  await p2.route('**/data.js*', r=>r.abort());
+  await p2.goto('http://127.0.0.1:8765/index.html',{waitUntil:'load'});
+  await p2.waitForTimeout(600);
+  ok('home grid renders without the verse payload', (await p2.$$eval('.sura-card',e=>e.length))===114);
+  ok('verse payload still absent', await p2.evaluate(()=>!window.QD));
+  await p2.click('.sura-card[data-num="19"]');
+  await p2.waitForTimeout(350);
+  const sk = await p2.evaluate(()=>({title:(document.querySelector('.sura-pg-title')||{}).textContent||'', wait:!!document.querySelector('.data-wait')}));
+  ok('sūra header + loading placeholder without payload', /Марям/.test(sk.title) && sk.wait);
+  await ctx2.close();
+
+  console.log('=== 1c. DEFERRED PAYLOAD (search typed while still loading) ===');
+  const ctx3 = await b.newContext({viewport:{width:412,height:900}, serviceWorkers:'block'});
+  const p3 = await ctx3.newPage();
+  await p3.route(u=>u.pathname.endsWith('/data.js'), async r=>{await new Promise(x=>setTimeout(x,1500)); r.continue();});
+  await p3.goto('http://127.0.0.1:8765/index.html',{waitUntil:'load'});
+  await p3.fill('#searchInput','раҳмон');
+  await p3.waitForSelector('#verseHits .data-pending',{timeout:3000});
+  ok('search explains the text is still loading', true);
+  await p3.waitForSelector('#verseHits .result-item',{timeout:8000});
+  ok('pending search resolves once the payload lands', (await p3.$$eval('#verseHits .result-item',e=>e.length))>0);
+  await ctx3.close();
+
   console.log('=== 2. UZBEK SEARCH ===');
   await fill('раҳмон'); ok('раҳмон finds verses', (await hits())>40);
   // snippet: match past the ~260-char card cut must still be highlighted (2:258

@@ -19,8 +19,13 @@
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
 <meta name="apple-mobile-web-app-title" content="Қуръон">
 <link rel="manifest" href='data:application/manifest+json;charset=utf-8,{"name":"Қуръони Карим","short_name":"Қуръон","start_url":".","display":"standalone","background_color":"%230d0b07","theme_color":"%230d0b07","lang":"uz-Cyrl","icons":[{"src":"icon-192.png","type":"image/png","sizes":"192x192"},{"src":"icon-512.png","type":"image/png","sizes":"512x512"}]}'>
-<!-- href must match the <script src="data.js?v=..."> below exactly, else the preload is discarded and data.js downloads twice. Keep the v= in sync when bumping. -->
-<link rel="preload" href="data.js?v=20261203" as="script">
+<!-- Quick-start payload: data-meta.js carries only sūra names/counts so the home
+     grid paints immediately. data.js (the ~4.4 MB verse text) is fetched in the
+     background right after the first paint and parsed then. Keep both v= values
+     in sync with the <script>/loader tags near the end of <body> when bumping.
+     Do NOT add a <link rel=preload> for data.js: its precompiled payload delays
+     the first paint by ~1 s; the idle-after-paint loader is deliberate. -->
+<link rel="preload" href="data-meta.js?v=20261203" as="script">
 <link href="https://fonts.googleapis.com/css2?family=Scheherazade+New:wght@400;700&display=swap" rel="stylesheet">
 <style>
 :root{
@@ -265,6 +270,22 @@ body.select-mode .float-bar{display:none}
 #install-banner-close{flex:0 0 auto;background:transparent;border:0;color:var(--text-muted);font-size:16px;line-height:1;padding:6px;border-radius:8px;cursor:pointer;transition:background .12s,color .12s}
 #install-banner-close:hover{background:var(--surface-hi);color:var(--text)}
 @keyframes install-slide-up{from{transform:translateY(120%)}to{transform:translateY(0)}}
+/* Verse-text loading placeholder (data.js arrives after first paint) */
+.data-wait{display:flex;flex-direction:column;align-items:center;gap:12px;padding:48px 20px;color:var(--text-muted);font-size:14px;text-align:center}
+.data-wait p{margin:0}
+.data-spin{width:26px;height:26px;border-radius:50%;border:2.5px solid var(--border);border-top-color:var(--emerald);animation:data-spin .8s linear infinite}
+@keyframes data-spin{to{transform:rotate(360deg)}}
+.data-pending{padding:18px 16px;text-align:center;font-size:13.5px;line-height:1.5;color:var(--text-muted);border:1px dashed var(--border);border-radius:12px;background:var(--surface)}
+/* "New version ready" banner */
+.update-banner{position:fixed;left:16px;right:16px;top:68px;max-width:480px;margin:0 auto;z-index:118;display:flex;align-items:center;gap:12px;padding:12px 14px;border-radius:14px;background:var(--glass-bg-strong);backdrop-filter:var(--glass-blur);-webkit-backdrop-filter:var(--glass-blur);border:1px solid var(--glass-border);box-shadow:var(--glass-shadow),var(--glass-edge);animation:install-slide-up .35s cubic-bezier(.16,1,.3,1)}
+.update-banner[hidden]{display:none}
+.update-banner-text{flex:1;min-width:0}
+.update-banner-text strong{display:block;font-size:14px;font-weight:700;color:var(--text);line-height:1.25}
+.update-banner-text p{margin:2px 0 0;font-size:12.5px;line-height:1.4;color:var(--text-muted)}
+#updateBannerAction{flex:0 0 auto;background:var(--emerald);color:#fff;border:0;font-family:inherit;font-size:13px;font-weight:700;padding:8px 16px;border-radius:999px;cursor:pointer;transition:background .15s,transform .1s}
+#updateBannerAction:hover{background:var(--emerald-bright)}#updateBannerAction:active{transform:scale(.96)}
+#updateBannerClose{flex:0 0 auto;background:transparent;border:0;color:var(--text-muted);font-size:16px;line-height:1;padding:6px;border-radius:8px;cursor:pointer}
+#updateBannerClose:hover{background:var(--surface-hi);color:var(--text)}
 @media (max-width:480px){.install-banner{gap:11px;padding:11px 12px}.install-banner-icon{width:40px;height:40px}.install-banner-text strong{font-size:13.5px}.install-banner-text p{font-size:11.5px}#install-banner-action{padding:8px 15px;font-size:13px}}
 .sb-btn{background:transparent;border:0;color:var(--text-dim);width:38px;height:38px;border-radius:50%;display:flex;align-items:center;justify-content:center;cursor:pointer;padding:0;font-family:inherit;transition:background .12s,color .12s}
 .sb-btn:hover,.sb-btn:active{background:var(--surface-hi);color:var(--text)}
@@ -394,8 +415,17 @@ body.select-mode .float-bar{display:none}
   <button id="install-banner-action">Ўрнатиш</button>
   <button id="install-banner-close" aria-label="Йопиш">✕</button>
 </div>
-<script src="data.js?v=20261203"></script>
+<div class="update-banner" id="updateBanner" hidden role="status">
+  <div class="update-banner-text">
+    <strong>Янги версия тайёр</strong>
+    <p>Янгилаш учун босинг — ўқиш жойингиз сақланиб қолади.</p>
+  </div>
+  <button id="updateBannerAction">Янгилаш</button>
+  <button id="updateBannerClose" aria-label="Йопиш">✕</button>
+</div>
+<script src="data-meta.js?v=20261203"></script>
 <script>
+var QD=null; // full verse text, assigned by data.js loaded right after first paint
 var App=(function(){
 var _s={};
 function sg(k,d){try{var v=localStorage.getItem(k);return v!==null?v:d;}catch(e){return _s[k]!==undefined?_s[k]:d;}}
@@ -489,15 +519,81 @@ function arRe(q){
   try{return new RegExp(pat);}catch(e){return null;}
 }
 
-for(var qi=0;qi<QD.length;qi++){
-  QD[qi]._nl=QD[qi].name.toLowerCase();QD[qi]._nll=latKey(QD[qi].name);
-  if(QD[qi].nameAr)QD[qi]._anl=normAr(QD[qi].nameAr);
-  var qvs=QD[qi].verses;
-  for(var qj=0;qj<qvs.length;qj++){
-    qvs[qj]._tl=qvs[qj].text.toLowerCase();qvs[qj]._tll=latKey(qvs[qj].text);
-    if(qvs[qj].ar){qvs[qj]._al=normAr(qvs[qj].ar);qvs[qj]._als=normArStrict(qvs[qj].ar);}
+// --- Data loading -------------------------------------------------------------
+// data-meta.js (QM) is tiny and synchronous: the home grid and sūra headers
+// render from it immediately. The full verse payload (data.js) is fetched in
+// the background after first paint; search keys are built in idle chunks so
+// 4.4 MB of text never blocks the first render. Until it arrives, search shows
+// a waiting note and a sūra page shows its header plus a loading placeholder.
+var QM=window.QM||[];
+for(var qmi=0;qmi<QM.length;qmi++){
+  QM[qmi]._nl=QM[qmi].name.toLowerCase();QM[qmi]._nll=latKey(QM[qmi].name);
+  if(QM[qmi].nameAr)QM[qmi]._anl=normAr(QM[qmi].nameAr);
+}
+function qmS(n){for(var i=0;i<QM.length;i++)if(QM[i].number===n)return QM[i];return null;}
+var _qIdx=0,_qIdxDone=false,_qReady=false,_pendSearch=null,_pendVerse='';
+function _indexSura(s){
+  s._nl=s.name.toLowerCase();s._nll=latKey(s.name);
+  if(s.nameAr)s._anl=normAr(s.nameAr);
+  var vs=s.verses||[];
+  for(var j=0;j<vs.length;j++){
+    var v=vs[j];v._tl=v.text.toLowerCase();v._tll=latKey(v.text);
+    if(v.ar){v._al=normAr(v.ar);v._als=normArStrict(v.ar);}
   }
 }
+function _idle(fn){if(window.requestIdleCallback)window.requestIdleCallback(fn,{timeout:150});else setTimeout(function(){fn(null);},16);}
+function _idxChunk(deadline){
+  if(!QD){_qIdxDone=true;return;}
+  while(_qIdx<QD.length){
+    if(deadline&&typeof deadline.timeRemaining==='function'&&deadline.timeRemaining()<4)break;
+    _indexSura(QD[_qIdx++]);
+  }
+  if(_qIdx<QD.length)_idle(_idxChunk);else _qIdxDone=true;
+}
+function ensureIndex(){if(!QD||_qIdxDone)return;while(_qIdx<QD.length)_indexSura(QD[_qIdx++]);_qIdxDone=true;}
+function _dataWaiting(){var b=document.getElementById('verseHits');if(b)b.innerHTML='<div class="data-pending">Қуръон матни юкланмоқда… натижалар тайёр бўлиши билан кўринади.</div>';}
+function _dataFailed(){var w=document.getElementById('dataWait');if(w)w.innerHTML='<p>Матн юкланмади. Интернетга уланиб, саҳифани янгиланг.</p>';toast('Қуръон матни юкланмади');}
+function _onQdReady(){
+  if(_qReady)return;_qReady=true;
+  QD=window.QD||null;
+  if(!QD){_dataFailed();return;}
+  _idle(_idxChunk);
+  // Fill an open sūra first (the reader is looking at it), then finish any
+  // search that was typed while the text was still downloading.
+  if(curN!=null&&document.getElementById('dataWait')){
+    var pv=_pendVerse;_pendVerse='';var y=window.scrollY;
+    if(pv){openSura(curN,curHw,pv);}else{openSura(curN,curHw);window.scrollTo(0,y);}
+  }
+  if(_pendSearch!==null){var q=_pendSearch;_pendSearch=null;liveSearch(q);}
+}
+var _dataStarted=false;
+function _startData(){
+  if(_dataStarted||window.QD)return;
+  _dataStarted=true;
+  var sc=document.createElement('script');
+  sc.src='data.js?v=20261203';sc.async=true;
+  sc.onload=function(){setTimeout(_onQdReady,0);};
+  sc.onerror=function(){_dataStarted=false;_dataFailed();};
+  document.head.appendChild(sc);
+}
+(function _loadVerseText(){
+  if(window.QD){_onQdReady();return;}
+  // Start only after the browser has actually painted something (FCP), so the
+  // 4.4 MB payload can never delay the home grid; 1.5 s fallback for browsers
+  // without paint timing. A tap on a sūra or typing in search starts it at once.
+  var started=false;
+  function run(){if(started)return;started=true;_startData();}
+  try{
+    if(window.PerformanceObserver){
+      var po=new PerformanceObserver(function(list){
+        var es=list.getEntries();
+        for(var i=0;i<es.length;i++)if(es[i].name==='first-contentful-paint'){po.disconnect();run();return;}
+      });
+      po.observe({type:'paint',buffered:true});
+    }
+  }catch(e){}
+  setTimeout(run,1500);
+})();
 
 var ICN={
   sun:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M4.93 19.07l1.41-1.41M17.66 6.34l1.41-1.41"/></svg>',
@@ -635,7 +731,7 @@ function hlAr(t,q,max,whole){
   }
   return out+esc(t.substring(cur,we))+(post?' …':'');
 }
-function gS(n){for(var i=0;i<QD.length;i++)if(QD[i].number===n)return QD[i];return null;}
+function gS(n){if(!QD)return null;for(var i=0;i<QD.length;i++)if(QD[i].number===n)return QD[i];return null;}
 function cpWantAr(){return copyMode==='both'||copyMode==='ar';}
 function cpWantUz(){return copyMode==='both'||copyMode==='uz';}
 function cpRefText(s,labels){return s.name+' сураси, '+(labels.join?labels.join(', '):labels)+'-оят';}
@@ -839,8 +935,8 @@ function buildGrid(q,onlyNums){
   var g=document.getElementById('suraGrid'),h='';
   var qa=normAr(q);
   var groups={},order=[],visible=0;
-  for(var i=0;i<QD.length;i++){
-    var s=QD[i];
+  for(var i=0;i<QM.length;i++){
+    var s=QM[i];
     var ok=onlyNums?onlyNums.indexOf(s.number)>=0:(!q||s._nl.indexOf(q)>=0||(s._nll&&qlat&&s._nll.indexOf(qlat)>=0)||String(s.number).indexOf(q)>=0||(s.nameTr&&s.nameTr.toLowerCase().indexOf(q)>=0)||(qa&&s._anl&&s._anl.indexOf(qa)>=0));
     if(!ok)continue;
     visible++;
@@ -878,7 +974,8 @@ function buildGrid(q,onlyNums){
 
 function openSura(num,hw,scrollVerse){
   hw=hw||'';
-  var sura=gS(num);
+  var full=gS(num);
+  var sura=full||qmS(num);
   if(!sura)return;
   var hp=document.getElementById('homePage');
   if(hp&&hp.style.display!=='none')_homeScroll=window.scrollY;
@@ -890,6 +987,10 @@ function openSura(num,hw,scrollVerse){
     return i<0?{m:t,iz:''}:{m:t.substring(0,i).trim(),iz:t.substring(i).trim()};
   }
   var vH='';
+  if(!full){
+    _startData();_pendVerse=scrollVerse||'';
+    vH='<div class="data-wait" id="dataWait"><span class="data-spin" aria-hidden="true"></span><p>Қуръон матни юкланмоқда…</p></div>';
+  }else{
   for(var j=0;j<sura.verses.length;j++){
     var v=sura.verses[j];
     var p=pV(v.text);
@@ -904,6 +1005,7 @@ function openSura(num,hw,scrollVerse){
       vH+='<div class="verse-izoh">'+esc(p.iz)+'</div>';
     }
     vH+='</div>';
+  }
   }
   var html='<div class="sura-pg-header">';
   if(sura.nameAr)html+='<div class="sura-pg-title-ar" dir="rtl" lang="ar">'+esc(sura.nameAr)+'</div>';
@@ -1080,6 +1182,13 @@ function renderRefHit(ref){
 }
 function liveSearch(q){
   hitLimit=100;arStrip=false;arRoot=false;
+  if(!QD){
+    // Verse text still downloading: keep sūra-name matches, explain the rest.
+    _startData();_pendSearch=q;lastRefs=[];renderRefHit(null);
+    renderVerseHits('');buildGrid(q);_dataWaiting();
+    return;
+  }
+  ensureIndex();
   var ref=parseRef(q);
   lastRefs=ref?ref.hits:[];
   renderRefHit(ref);
@@ -1232,7 +1341,36 @@ return{
 
 document.addEventListener('touchmove',function(e){if(e.touches.length>1){e.preventDefault();}},{passive:false});
 
-if('serviceWorker' in navigator){window.addEventListener('load',function(){navigator.serviceWorker.register('sw.js').then(function(reg){if(reg)reg.update().catch(function(){});}).catch(function(){});});}
+// --- Service worker registration + "new version ready" prompt ----------------
+// sw.js installs with skipWaiting()+clients.claim(), so an update takes over
+// immediately and fires controllerchange. Don't reload under the reader: show
+// a dismissible banner and reload only when they tap it (the hash is kept, so
+// the sūra/verse they were reading is where they land back).
+(function(){
+  if(!('serviceWorker' in navigator))return;
+  var banner=document.getElementById('updateBanner');
+  var action=document.getElementById('updateBannerAction');
+  var closeb=document.getElementById('updateBannerClose');
+  if(!banner||!action||!closeb)return;
+  var hadController=!!navigator.serviceWorker.controller;
+  var reloading=false;
+  function show(){banner.hidden=false;}
+  closeb.addEventListener('click',function(){banner.hidden=true;});
+  action.addEventListener('click',function(){reloading=true;banner.hidden=true;location.reload();});
+  navigator.serviceWorker.addEventListener('controllerchange',function(){
+    if(!hadController||reloading)return; // first install: this is clients.claim()
+    show();
+  });
+  window.addEventListener('load',function(){
+    navigator.serviceWorker.register('sw.js').then(function(reg){
+      if(!reg)return;
+      reg.update().catch(function(){});
+      // A worker installed while the page was loading (before this handler) can
+      // already be waiting; show the prompt then too.
+      if(reg.waiting&&hadController)show();
+    }).catch(function(){});
+  });
+})();
 
 // --- PWA install banner ---
 (function(){

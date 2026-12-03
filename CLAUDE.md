@@ -2,11 +2,12 @@
 
 ## Project
 
-Single-page Quran reader (Uzbek translation + Arabic text). Vanilla HTML/CSS/JS, no build step. Two files:
+Single-page Quran reader (Uzbek translation + Arabic text). Vanilla HTML/CSS/JS, no build step. Files:
 
-- `index.html` — UI shell, all CSS, all app JS. On load it registers `sw.js` and calls `registration.update()` so a freshly-deployed SW is picked up on the very next visit.
-- `data.js` — `var QD = [...]` (114 sūras, each verse with `text`/`ar`/`label`/`nums`) and `var KH = "..."` (translator's khatima). Heavy (~4.3 MB) but the browser HTTP cache handles it.
-- `sw.js` — PWA service worker. **Network-first** for `index.html` and `data.js` (always fresh when online, cached fallback when offline), **stale-while-revalidate** for icons and Google Fonts. Uses `skipWaiting()` + `clients.claim()` so an updated SW activates immediately; `activate` deletes any cache whose name doesn't match the current `CACHE_NAME`. Emergency hatch: visiting `?killsw=1` on any path nukes every cache and unregisters the SW.
+- `index.html` — UI shell, all CSS, all app JS. On load it registers `sw.js` and calls `registration.update()` so a freshly-deployed SW is picked up on the very next visit. When a new worker takes control it shows a "new version ready" banner (tap = reload, hash preserved) instead of reloading under the reader.
+- `data-meta.js` — `var QM = [{number, name, nameAr, nameTr, verseCount, page}]`, generated from `data.js`. ~12 KB: lets the home grid and sūra headers paint before the verse text arrives. **Regenerate it whenever `data.js` sūra names/counts change** (node snippet below).
+- `data.js` — `var QD = [...]` (114 sūras, each verse with `text`/`ar`/`label`/`nums` and `description` on the sūra) and `var KH = "..."` (translator's khatima). Heavy (~4.3 MB). It is **not** a `<script src>` in the HTML any more: `index.html` injects it after first paint (`_startData()`), or immediately when the reader opens a sūra / starts searching. Until it lands, the home grid works from `QM`, a sūra page shows its header + spinner, and search shows a "text is loading" note that resolves itself.
+- `sw.js` — PWA service worker. **Network-first** for `index.html`, `data.js` and `data-meta.js` (always fresh when online, cached fallback when offline), **stale-while-revalidate** for icons and Google Fonts. Uses `skipWaiting()` + `clients.claim()` so an updated SW activates immediately; `activate` deletes any cache whose name doesn't match the current `CACHE_NAME`. Emergency hatch: visiting `?killsw=1` on any path nukes every cache and unregisters the SW.
 
 This was a real headache historically: the project once shipped a cache-first SW that pinned users to stale `index.html`/`data.js` forever. The current SW deliberately treats those two as network-first to avoid repeating that, while still giving offline support for everything else. **Do not switch the HTML or `data.js` strategy back to cache-first** without an explicit ask.
 
@@ -41,7 +42,12 @@ There's no test suite, so do a real browser smoke test before declaring work don
 - Verse objects use `nums: [n, ...]` to map back to canonical Arabic ayah numbers (some Uzbek "rows" combine multiple ayahs, e.g. Fatiha's `6-7`). When joining Arabic for combined rows, separate with a single space.
 - Sura cards are `<a href="#/N">` so they're shareable; `text-decoration: none; color: inherit;` is required or the multi-line names get underlined.
 - Theme: CSS custom properties on `:root` (dark) and `.light` (light). `--header-bg` is theme-aware so don't hardcode `rgba(...)` for the header.
-- Search precomputes per-item keys on load (one pass over `QD`) — keep this path; never normalize per keystroke. The keys: `_nl` (sūra name lowercase), `_nll` (Latin search key of the name), `_anl` (normalized Arabic name); per verse `_tl` (text lowercase), `_tll` (Latin key), `_al`/`_als` (loose / strict Arabic), and `_jn` (lazy jannah key, memoized on first use).
+- Search precomputes per-item keys (`_nl`, `_nll`, `_anl`; per verse `_tl`, `_tll`, `_al`, `_als`, and lazy `_jn`), now **in idle chunks after `data.js` arrives** (`_idxChunk`) rather than one blocking pass, so the first paint is never blocked. `ensureIndex()` finishes any remaining sūras synchronously if a search starts early. Keep this no-per-keystroke-normalization path.
+- To regenerate `data-meta.js` after editing `data.js`:
+
+```bash
+node -e "const fs=require('fs'),vm=require('vm');const sb={};vm.runInNewContext(fs.readFileSync('data.js','utf8'),sb);fs.writeFileSync('data-meta.js','var QM='+JSON.stringify(sb.QD.map(s=>({number:s.number,name:s.name,nameAr:s.nameAr,nameTr:s.nameTr,verseCount:s.verseCount,page:s.page})))+';\n')"
+```
 - When walking `data.js` with regex to swap a JSON string value, use `(?:[^"\\]|\\.)*` for the body — naive `[^"]*` truncates at the first escaped `\"` and silently corrupts long descriptions that contain quoted phrases.
 
 ## Search & display features
@@ -71,7 +77,9 @@ The single search box drives several layers, all in `index.html`. When changing 
 
 ## data.js cache busting
 
-`data.js` is ~4.3 MB and aggressively cached by browsers (iOS Safari especially). The `<script src="data.js?v=YYYYMMDD">` tag in `index.html` carries a query-string version. **Bump the `v=` value whenever `data.js` changes substantively** so returning visitors fetch the new payload instead of replaying their cached copy. Symptom of forgetting: descriptions or verses look truncated/old on the live site even though they're correct in the repo.
+`data.js` is ~4.3 MB and aggressively cached by browsers (iOS Safari especially). The `v=` query string appears in **three places** in `index.html` and they must match: the `<link rel="preload" href="data-meta.js?v=...">`, the `<script src="data-meta.js?v=...">` for the quick-start payload, and the `sc.src='data.js?v=...'` line inside `_startData()`. **Bump all of them whenever `data.js` changes substantively** so returning visitors fetch the new payload instead of replaying their cached copy. Symptom of forgetting: descriptions or verses look truncated/old on the live site even though they're correct in the repo.
+
+Do **not** add a `<link rel="preload">` for `data.js`: its precompiled 4.4 MB payload delays the first paint by about a second. The post-paint loader is deliberate.
 
 ## sw.js cache version
 
