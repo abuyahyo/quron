@@ -24,6 +24,14 @@ const { chromium } = require('/opt/node22/lib/node_modules/playwright');
 
   console.log('=== 1. HOME GRID ===');
   ok('114 cards', (await grid()).length===114);
+  // Data integrity: the tanween-fath alif (ا after U+08F0) belongs to the same
+  // word and must not be separated by a space, or it renders as a detached alif.
+  const spacedTanween = await pg.evaluate(()=>{
+    let n=0;
+    for(const s of QD) for(const v of s.verses) if(/\u08F0[ \u00A0]+[\u0627\u0649]/.test(v.ar)) n++;
+    return n;
+  });
+  ok('no spaced tanween alif (U+08F0 + space + ا/ى)', spacedTanween===0);
 
   console.log('=== 2. UZBEK SEARCH ===');
   await fill('раҳмон'); ok('раҳмон finds verses', (await hits())>40);
